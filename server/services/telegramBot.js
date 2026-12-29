@@ -57,12 +57,49 @@ async function findLinkedUser(telegramId) {
 }
 
 /**
+ * Redact bot token and /bot<TOKEN> URL segments from diagnostic log messages.
+ */
+function sanitizeTelegramText(value, token) {
+  let text = typeof value === 'string' ? value : '';
+  if (token && typeof token === 'string') {
+    const trimmed = token.trim();
+    if (trimmed) {
+      text = text.split(token).join('[REDACTED_TOKEN]');
+      text = text.split(trimmed).join('[REDACTED_TOKEN]');
+      text = text.split(encodeURIComponent(trimmed)).join('[REDACTED_TOKEN]');
+    }
+  }
+  text = text
+    .replace(/\/bot[^/\s?#]+/gi, '/bot[REDACTED]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[^\x20-\x7E]/g, '')
+    .trim();
+  return text.length > 300 ? `${text.slice(0, 300)}...` : text;
+}
+
+/**
  * Initializes and starts the Telegram Bot polling instance.
  */
 function startTelegramBot() {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token || token.trim() === '') {
     console.warn('⚠️ [Telegram Bot] TELEGRAM_BOT_TOKEN is not configured in .env. Bot will not start.');
+    return null;
+  }
+
+  // Prevent accidental dual-polling of the production bot token from local development.
+  // Production (NODE_ENV=production) auto-starts unless ENABLE_TELEGRAM_BOT=false;
+  // non-production environments require explicit ENABLE_TELEGRAM_BOT=true.
+  const enableFlag = (process.env.ENABLE_TELEGRAM_BOT || '').trim().toLowerCase();
+  if (enableFlag === 'false') {
+    console.log('ℹ️ [Telegram Bot] Polling explicitly disabled (ENABLE_TELEGRAM_BOT=false).');
+    return null;
+  }
+  if (process.env.NODE_ENV !== 'production' && enableFlag !== 'true') {
+    console.log(
+      'ℹ️ [Telegram Bot] Polling skipped outside production to prevent dual-polling conflicts ' +
+      '(set ENABLE_TELEGRAM_BOT=true with a dedicated dev bot token to enable locally).'
+    );
     return null;
   }
 
@@ -77,9 +114,42 @@ function startTelegramBot() {
     isPollingActive = true;
     console.log('🤖 [Telegram Bot] Long polling started successfully.');
 
-    // Graceful error logging
+    // Graceful, sanitized diagnostic error logging (never log raw error, request, headers, or token)
     botInstance.on('polling_error', (error) => {
-      console.error(`[Telegram Polling Error] ${error.code || error.message}`);
+      const code = error?.code || 'UNKNOWN';
+      const httpStatus = error?.response?.statusCode ?? null;
+      const body =
+        error?.response?.body && typeof error.response.body === 'object'
+          ? error.response.body
+          : null;
+      const apiErrorCode = body?.error_code ?? httpStatus ?? 'unknown';
+      const rawDescription =
+        typeof body?.description === 'string' && body.description
+          ? body.description
+          : typeof error?.message === 'string' && error.message
+            ? error.message
+            : 'No description';
+      const description = sanitizeTelegramText(rawDescription, token) || 'No description';
+      const retryAfter = Number.isFinite(body?.parameters?.retry_after)
+        ? body.parameters.retry_after
+        : null;
+
+      const details = [`code=${code}`, `status=${apiErrorCode}`, `description="${description}"`];
+      if (retryAfter !== null) {
+        details.push(`retry_after=${retryAfter}s`);
+      }
+
+      console.error(`[Telegram Polling Error] ${details.join(' ')}`);
+
+      if (apiErrorCode === 409) {
+        console.error(
+          '[Telegram Polling Error] Conflict (409): another process is polling this bot token or a webhook is active.'
+        );
+      } else if (apiErrorCode === 401) {
+        console.error(
+          '[Telegram Polling Error] Unauthorized (401): TELEGRAM_BOT_TOKEN appears invalid, revoked, or malformed.'
+        );
+      }
     });
 
     botInstance.on('error', (error) => {
@@ -192,7 +262,7 @@ function setupCommandHandlers(bot) {
   });
 
   // ─── /link ──────────────────────────────────────────────────────────────
-  bot.onText(/^\/link(?:\s+(.+))?$/i, async (msg, match) => {
+  bot.onText(/^\/link(?:@[A-Za-z0-9_]+)?(?:\s+(.+))?$/i, async (msg, match) => {
     const chatId = msg.chat.id;
     if (isDuplicateMessage(chatId, msg.message_id)) return;
 
@@ -212,6 +282,7 @@ function setupCommandHandlers(bot) {
     }
 
     const code = rawCode.trim().toUpperCase();
+    const now = new Date();
 
     try {
       // Find user with this active code
@@ -228,10 +299,12 @@ function setupCommandHandlers(bot) {
       }
 
       // Check if code has expired
-      if (!user.telegramLinkingCode.expiresAt || new Date() > user.telegramLinkingCode.expiresAt) {
+      if (!user.telegramLinkingCode.expiresAt || now > user.telegramLinkingCode.expiresAt) {
         // Clear expired code
-        user.telegramLinkingCode = { code: null, expiresAt: null };
-        await user.save();
+        await User.updateOne(
+          { _id: user._id, 'telegramLinkingCode.code': code },
+          { $set: { 'telegramLinkingCode.code': null, 'telegramLinkingCode.expiresAt': null } }
+        );
         return bot.sendMessage(
           chatId,
           '⏱️ *This linking code has expired.*\n\nLinking codes are valid for 5 minutes. Please generate a fresh code in ByteBudget Settings.',
@@ -254,15 +327,35 @@ function setupCommandHandlers(bot) {
         );
       }
 
-      // Successfully link account and invalidate code
-      user.telegramChatId = String(chatId);
-      user.telegramLinkingCode = { code: null, expiresAt: null };
-      await user.save();
+      // Atomically consume the single-use code and link the Telegram account
+      const linkedUser = await User.findOneAndUpdate(
+        {
+          _id: user._id,
+          'telegramLinkingCode.code': code,
+          'telegramLinkingCode.expiresAt': { $gt: now },
+        },
+        {
+          $set: {
+            telegramChatId: String(chatId),
+            'telegramLinkingCode.code': null,
+            'telegramLinkingCode.expiresAt': null,
+          },
+        },
+        { new: true }
+      );
+
+      if (!linkedUser) {
+        return bot.sendMessage(
+          chatId,
+          '❌ *This linking code is no longer valid or has already been used.*\n\nPlease generate a fresh code in ByteBudget Settings.',
+          { parse_mode: 'Markdown' }
+        );
+      }
 
       bot.sendMessage(
         chatId,
         `✅ *Account Linked Successfully!*\n\n` +
-        `Welcome, *${user.name}*! Your Telegram account is now connected to *${user.email}*.\n\n` +
+        `Welcome, *${linkedUser.name}*! Your Telegram account is now connected to *${linkedUser.email}*.\n\n` +
         `You can now log transactions directly from chat:\n` +
         `• _Spent 150 on lunch_\n` +
         `• _Received 26000 salary_\n` +
@@ -271,6 +364,14 @@ function setupCommandHandlers(bot) {
         { parse_mode: 'Markdown' }
       );
     } catch (err) {
+      if (err && err.code === 11000) {
+        return bot.sendMessage(
+          chatId,
+          '⚠️ *This Telegram account is already linked to another ByteBudget account.*\n\n' +
+          'Please unlink that account first using /unlink before linking a new account.',
+          { parse_mode: 'Markdown' }
+        );
+      }
       console.error('[Telegram /link Error]', err.message);
       bot.sendMessage(chatId, '❌ An error occurred while linking your account. Please try again.');
     }
