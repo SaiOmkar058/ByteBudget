@@ -20,11 +20,14 @@ export const getCurrencySymbol = (currencyCode = 'INR') => {
 export const formatCurrency = (amount, currencyCode = 'INR', options = {}) => {
   const num = Number(amount) || 0;
   const config = CURRENCY_CONFIG[currencyCode] || CURRENCY_CONFIG.INR;
+  const absNum = Math.abs(num);
 
   const formattedNumber = new Intl.NumberFormat(config.locale, {
     minimumFractionDigits: options.decimals !== undefined ? options.decimals : 0,
     maximumFractionDigits: options.decimals !== undefined ? options.decimals : 0,
-  }).format(num);
+  }).format(absNum);
 
-  return `${config.symbol}${formattedNumber}`;
+  const needsSpace = /^[A-Z]{2,}$/.test(config.symbol);
+  const sign = num < 0 ? '-' : '';
+  return `${sign}${config.symbol}${needsSpace ? ' ' : ''}${formattedNumber}`;
 };

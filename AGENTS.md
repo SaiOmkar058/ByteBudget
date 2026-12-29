@@ -31,3 +31,4 @@ Workflow: ChatGPT handles planning/specs; Google Antigravity handles inspection,
 - REST endpoints, payloads, rate limits & Telegram commands: [docs/API.md](docs/API.md)
 - Mongoose schemas, indexes, category aliases & DB safety: [docs/DATABASE.md](docs/DATABASE.md)
 - Env variable keys, local/prod ops & smoke-test checklist: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+- UI redesign phases, completed milestones & upcoming requirements: [docs/ROADMAP.md](docs/ROADMAP.md)

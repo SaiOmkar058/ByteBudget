@@ -1,6 +1,31 @@
 import { useState, useEffect, createContext } from 'react';
 import api from '../services/api';
 
+const PREFERENCE_KEYS = ['monthlyBudget', 'savingsGoal', 'currency', 'theme'];
+
+const applyTheme = (theme = 'light') => {
+  const safeTheme = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', safeTheme);
+  document.body.setAttribute('data-theme', safeTheme);
+};
+
+const syncPreferencesToStorage = (preferences) => {
+  if (!preferences || typeof preferences !== 'object') return;
+  PREFERENCE_KEYS.forEach((key) => {
+    if (!Object.prototype.hasOwnProperty.call(preferences, key)) return;
+    const value = preferences[key];
+    if (value === null || value === undefined || value === '') {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, String(value));
+    }
+  });
+};
+
+const clearPreferencesStorage = () => {
+  PREFERENCE_KEYS.forEach((key) => localStorage.removeItem(key));
+};
+
 // The context is intentionally exported for the useAuth hook.
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = createContext();
@@ -16,7 +41,7 @@ export const AuthProvider = ({ children }) => {
   // Sync theme when user preferences change
   useEffect(() => {
     const theme = user?.preferences?.theme || localStorage.getItem('theme') || 'light';
-    document.body.setAttribute('data-theme', theme);
+    applyTheme(theme);
   }, [user]);
 
   // Check if user is already logged in
@@ -28,26 +53,16 @@ export const AuthProvider = ({ children }) => {
           headers: { Authorization: `Bearer ${token}` }
         });
         setUser(response.data);
-        if (response.data.preferences) {
-          if (response.data.preferences.monthlyBudget) {
-            localStorage.setItem('monthlyBudget', response.data.preferences.monthlyBudget);
-          }
-          if (response.data.preferences.savingsGoal) {
-            localStorage.setItem('savingsGoal', response.data.preferences.savingsGoal);
-          }
-          if (response.data.preferences.currency) {
-            localStorage.setItem('currency', response.data.preferences.currency);
-          }
-          if (response.data.preferences.theme) {
-            localStorage.setItem('theme', response.data.preferences.theme);
-          }
-        }
+        clearPreferencesStorage();
+        syncPreferencesToStorage(response.data.preferences);
       } catch (error) {
         console.error('Auth check failed:', error);
         localStorage.removeItem('token');
+        clearPreferencesStorage();
         setUser(null);
       }
     } else {
+      clearPreferencesStorage();
       setUser(null);
     }
     setLoading(false);
@@ -57,21 +72,9 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password) => {
     const response = await api.post('/auth/login', { email, password });
     localStorage.setItem('token', response.data.token);
+    clearPreferencesStorage();
+    syncPreferencesToStorage(response.data.preferences);
     setUser(response.data);
-    if (response.data.preferences) {
-      if (response.data.preferences.monthlyBudget) {
-        localStorage.setItem('monthlyBudget', response.data.preferences.monthlyBudget);
-      }
-      if (response.data.preferences.savingsGoal) {
-        localStorage.setItem('savingsGoal', response.data.preferences.savingsGoal);
-      }
-      if (response.data.preferences.currency) {
-        localStorage.setItem('currency', response.data.preferences.currency);
-      }
-      if (response.data.preferences.theme) {
-        localStorage.setItem('theme', response.data.preferences.theme);
-      }
-    }
     return response.data;
   };
 
@@ -79,6 +82,8 @@ export const AuthProvider = ({ children }) => {
   const register = async (name, email, password) => {
     const response = await api.post('/auth/register', { name, email, password });
     localStorage.setItem('token', response.data.token);
+    clearPreferencesStorage();
+    syncPreferencesToStorage(response.data.preferences);
     setUser(response.data);
     return response.data;
   };
@@ -86,6 +91,8 @@ export const AuthProvider = ({ children }) => {
   // Logout function
   const logout = () => {
     localStorage.removeItem('token');
+    clearPreferencesStorage();
+    applyTheme('light');
     setUser(null);
   };
 
@@ -95,23 +102,15 @@ export const AuthProvider = ({ children }) => {
 
   const updatePreferences = async (newPreferences) => {
     const response = await api.put('/auth/preferences', newPreferences);
+    const serverPrefs = response.data?.preferences;
     setUser((currentUser) => ({
       ...currentUser,
       ...response.data,
-      preferences: response.data.preferences,
+      preferences: serverPrefs,
     }));
-    if (newPreferences.monthlyBudget !== undefined) {
-      localStorage.setItem('monthlyBudget', newPreferences.monthlyBudget);
-    }
-    if (newPreferences.savingsGoal !== undefined) {
-      localStorage.setItem('savingsGoal', newPreferences.savingsGoal);
-    }
-    if (newPreferences.currency) {
-      localStorage.setItem('currency', newPreferences.currency);
-    }
-    if (newPreferences.theme) {
-      localStorage.setItem('theme', newPreferences.theme);
-      document.body.setAttribute('data-theme', newPreferences.theme);
+    syncPreferencesToStorage(serverPrefs);
+    if (serverPrefs?.theme) {
+      applyTheme(serverPrefs.theme);
     }
     return response.data;
   };

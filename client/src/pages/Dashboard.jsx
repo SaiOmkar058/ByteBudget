@@ -1,12 +1,25 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
+import {
+  FiSun,
+  FiArrowDownLeft,
+  FiArrowUpRight,
+  FiBarChart2,
+  FiSettings,
+  FiAlertTriangle,
+  FiInfo,
+  FiInbox,
+} from 'react-icons/fi';
 import api from '../services/api';
+import { EmptyState } from '../components/Common';
 import { StatsCard } from '../components/Dashboard/StatsCard';
 import { RecentTransactions } from '../components/Dashboard/RecentTransactions';
 import { ExpenseChart } from '../components/Dashboard/ExpenseChart';
 import BudgetGauge from '../components/Dashboard/BudgetGauge';
 import { getCategoryDetails, normalizeCategory } from '../utils/categories';
+import { formatCurrency } from '../utils/currency';
+import { parseLocalDate } from '../utils/date';
 import '../styles/Dashboard.css';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -30,8 +43,8 @@ function buildChartData(points) {
 function aggregateByYear(transactions, year) {
   const points = MONTH_NAMES.map((label) => ({ label, income: 0, expenses: 0 }));
   transactions.forEach((t) => {
-    const d = new Date(t.date);
-    if (d.getFullYear() !== year) return;
+    const d = parseLocalDate(t?.date);
+    if (!d || d.getFullYear() !== year) return;
     const idx = d.getMonth();
     const amt = Number(t.amount) || 0;
     if (t.type === 'income') points[idx].income += amt;
@@ -59,8 +72,8 @@ function calculateChartData(transactions, period) {
         expenses: 0,
       }));
       transactions.forEach((t) => {
-        const d = new Date(t.date);
-        if (d.getFullYear() === thisYear && d.getMonth() === thisMonth) {
+        const d = parseLocalDate(t?.date);
+        if (d && d.getFullYear() === thisYear && d.getMonth() === thisMonth) {
           const day = d.getDate() - 1; // 0-indexed
           const amt = Number(t.amount) || 0;
           if (t.type === 'income') points[day].income += amt;
@@ -84,7 +97,8 @@ function calculateChartData(transactions, period) {
         points.push({ label: `${MONTH_NAMES[m]} '${String(y).slice(-2)}`, income: 0, expenses: 0, month: m, year: y });
       }
       transactions.forEach((t) => {
-        const d = new Date(t.date);
+        const d = parseLocalDate(t?.date);
+        if (!d) return;
         const tYear = d.getFullYear();
         const tMonth = d.getMonth();
         const pt = points.find((p) => p.month === tMonth && p.year === tYear);
@@ -103,20 +117,23 @@ function calculateChartData(transactions, period) {
       return buildChartData(aggregateByYear(transactions, thisYear - 1));
 
     case 'all-time': {
-      // Find earliest transaction and create monthly buckets from there to now
-      if (!transactions.length) return buildChartData([]);
-      const earliest = new Date(Math.min(...transactions.map((t) => new Date(t.date))));
+      // Find earliest valid transaction and create monthly buckets through now
+      const validDates = transactions
+        .map((t) => parseLocalDate(t?.date))
+        .filter(Boolean);
+      if (!validDates.length) return buildChartData([]);
+      const earliest = new Date(Math.min(...validDates.map((d) => d.getTime())));
       const points = [];
       let y = earliest.getFullYear();
       let m = earliest.getMonth();
-      // Build month array from earliest to current month (inclusive), respecting year boundaries
       while (y < thisYear || (y === thisYear && m <= thisMonth)) {
         points.push({ label: `${MONTH_NAMES[m]} '${String(y).slice(-2)}`, income: 0, expenses: 0, month: m, year: y });
         m++;
         if (m > 11) { m = 0; y++; }
       }
       transactions.forEach((t) => {
-        const d = new Date(t.date);
+        const d = parseLocalDate(t?.date);
+        if (!d) return;
         const pt = points.find((p) => p.month === d.getMonth() && p.year === d.getFullYear());
         if (!pt) return;
         const amt = Number(t.amount) || 0;
@@ -131,39 +148,21 @@ function calculateChartData(transactions, period) {
   }
 }
 
-// ─── Inline SVG Quick Action Icons ────────────────────────────────────────────
-const IncomeIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 2v20m0-20l-3 3m3-3l3 3" />
-    <rect x="2" y="10" width="20" height="12" rx="2" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const ExpenseIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 22V4m0 18l3-3m-3 3l-3-3" />
-    <rect x="2" y="4" width="20" height="12" rx="2" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const ReportsIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M3 3v18h18" />
-    <path strokeLinecap="round" strokeLinejoin="round" d="M7 16l4-5 4 3 4-6" />
-  </svg>
-);
-
-const SettingsIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 15a3 3 0 100-6 3 3 0 000 6z" />
-    <path strokeLinecap="round" strokeLinejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z" />
-  </svg>
-);
-// ──────────────────────────────────────────────────────────────────────────────
-
 const Dashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
+
+  const currency = user?.preferences?.currency || localStorage.getItem('currency') || 'INR';
+  const rawStoredBudget =
+    user?.preferences && Object.prototype.hasOwnProperty.call(user.preferences, 'monthlyBudget')
+      ? user.preferences.monthlyBudget
+      : localStorage.getItem('monthlyBudget');
+  const monthlyBudget =
+    rawStoredBudget === null || rawStoredBudget === undefined || rawStoredBudget === ''
+      ? null
+      : Number.isFinite(Number(rawStoredBudget))
+        ? Number(rawStoredBudget)
+        : null;
 
   const [allTransactions, setAllTransactions] = useState([]);
   const [recentTransactions, setRecentTransactions] = useState([]);
@@ -171,7 +170,6 @@ const Dashboard = () => {
     totalIncome: 0,
     totalExpenses: 0,
     balance: 0,
-    monthlyBudget: Number(localStorage.getItem('monthlyBudget')) || 35000,
   });
   const [spendingByCategory, setSpendingByCategory] = useState([]);
   const [budgetAlerts, setBudgetAlerts] = useState([]);
@@ -182,7 +180,11 @@ const Dashboard = () => {
       try {
         const txRes = await api.get('/transactions');
         const transactions = Array.isArray(txRes.data) ? txRes.data : [];
-        transactions.sort((a, b) => new Date(b.date) - new Date(a.date));
+        transactions.sort((a, b) => {
+          const aTime = parseLocalDate(a?.date)?.getTime() || 0;
+          const bTime = parseLocalDate(b?.date)?.getTime() || 0;
+          return bTime - aTime;
+        });
 
         setAllTransactions(transactions);
         setRecentTransactions(transactions.slice(0, 5));
@@ -198,7 +200,6 @@ const Dashboard = () => {
           totalIncome,
           totalExpenses,
           balance: totalIncome - totalExpenses,
-          monthlyBudget: Number(localStorage.getItem('monthlyBudget')) || 35000,
         });
 
         const categoryMap = new Map();
@@ -235,40 +236,69 @@ const Dashboard = () => {
   return (
     <div className="dashboard">
       <div className="dashboard-welcome">
-        <h2>Welcome back, {user?.name || 'User'}! 👋</h2>
-        <p className="welcome-subtitle">Here's what's happening with your finances today.</p>
+        <div className="welcome-badge" aria-hidden="true">
+          <FiSun size={20} strokeWidth={2} />
+        </div>
+        <div className="welcome-text">
+          <h2>Welcome back, {user?.name || 'User'}</h2>
+          <p className="welcome-subtitle">Here's what's happening with your finances today.</p>
+        </div>
       </div>
 
       <div className="dashboard-main">
         {/* Stats Cards */}
         <div className="stats-grid">
-          <StatsCard type="income" title="Total Income" value={stats.totalIncome} />
-          <StatsCard type="expense" title="Total Expenses" value={stats.totalExpenses} />
-          <StatsCard type="balance" title="Current Balance" value={stats.balance} />
-          <StatsCard type="budget" title="Monthly Budget" value={stats.monthlyBudget} />
+          <StatsCard type="income" title="Total Income" value={stats.totalIncome} currency={currency} />
+          <StatsCard type="expense" title="Total Expenses" value={stats.totalExpenses} currency={currency} />
+          <StatsCard type="balance" title="Current Balance" value={stats.balance} currency={currency} />
+          <StatsCard type="budget" title="Monthly Budget" value={monthlyBudget} currency={currency} />
         </div>
 
         {/* Quick Actions */}
         <div className="quick-actions">
           <h2 className="section-title">Quick Actions</h2>
           <div className="actions-grid">
-            <button onClick={() => navigate('/income/add')} className="quick-action-btn income-action">
-              <div className="action-icon income-icon"><IncomeIcon /></div>
+            <button
+              type="button"
+              onClick={() => navigate('/income/add')}
+              className="quick-action-btn income-action"
+            >
+              <div className="action-icon income-icon" aria-hidden="true">
+                <FiArrowDownLeft size={24} />
+              </div>
               <span className="action-text">Add Income</span>
             </button>
 
-            <button onClick={() => navigate('/expenses/add')} className="quick-action-btn expense-action">
-              <div className="action-icon expense-icon"><ExpenseIcon /></div>
+            <button
+              type="button"
+              onClick={() => navigate('/expenses/add')}
+              className="quick-action-btn expense-action"
+            >
+              <div className="action-icon expense-icon" aria-hidden="true">
+                <FiArrowUpRight size={24} />
+              </div>
               <span className="action-text">Add Expense</span>
             </button>
 
-            <button onClick={() => navigate('/reports')} className="quick-action-btn">
-              <div className="action-icon reports-icon"><ReportsIcon /></div>
+            <button
+              type="button"
+              onClick={() => navigate('/reports')}
+              className="quick-action-btn"
+            >
+              <div className="action-icon reports-icon" aria-hidden="true">
+                <FiBarChart2 size={24} />
+              </div>
               <span className="action-text">View Reports</span>
             </button>
 
-            <button onClick={() => navigate('/settings')} className="quick-action-btn">
-              <div className="action-icon settings-icon"><SettingsIcon /></div>
+            <button
+              type="button"
+              onClick={() => navigate('/settings')}
+              className="quick-action-btn"
+            >
+              <div className="action-icon settings-icon" aria-hidden="true">
+                <FiSettings size={24} />
+              </div>
               <span className="action-text">Settings</span>
             </button>
           </div>
@@ -277,37 +307,61 @@ const Dashboard = () => {
         {/* Main Content Grid */}
         <div className="dashboard-content-grid">
           {/* Chart Section */}
-          <div className="spending-overview">
-            <div className="section-header">
-              <h2 className="section-title">Expense Overview</h2>
-            </div>
+          <div className="dashboard-chart-slot">
             <ExpenseChart
               data={chartData}
               selectedPeriod={chartPeriod}
               onPeriodChange={setChartPeriod}
+              currency={currency}
             />
           </div>
 
           {/* Recent Transactions */}
-          <div className="recent-transactions">
-            <div className="section-header">
-              <h2 className="section-title">Recent Transactions</h2>
-              <button className="btn-link" onClick={() => navigate('/transactions')}>View All</button>
-            </div>
-            <RecentTransactions transactions={recentTransactions} />
-          </div>
+          <RecentTransactions transactions={recentTransactions} currency={currency} />
         </div>
 
         {/* 50-30-20 Budget Gauge */}
         <div className="dashboard-gauge-row">
-          <BudgetGauge transactions={allTransactions} />
+          <BudgetGauge transactions={allTransactions} currency={currency} />
+          {budgetAlerts.length > 0 && (
+            <section
+              className="budget-alerts-card"
+              role="status"
+              aria-live="polite"
+              aria-label="Budget alerts"
+            >
+              <h3 className="budget-alerts-title">Budget Alerts</h3>
+              <div className="budget-alerts-list">
+                {budgetAlerts.map((alert, idx) => {
+                  const isNeed = alert?.category === 'Need';
+                  const AlertIcon = isNeed ? FiAlertTriangle : FiInfo;
+                  return (
+                    <div
+                      key={`${alert?.category || 'alert'}-${idx}`}
+                      className={`budget-alert-item ${isNeed ? 'warning' : 'info'}`}
+                    >
+                      <AlertIcon size={16} aria-hidden="true" />
+                      <div className="budget-alert-body">
+                        {alert?.category && (
+                          <span className="budget-alert-category">{alert.category}</span>
+                        )}
+                        <span>{alert?.message}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
 
         {/* Spending by Category */}
         <div className="spending-overview">
           <div className="section-header">
             <h2 className="section-title">Spending by Category</h2>
-            <button className="btn-link" onClick={() => navigate('/reports')}>View All</button>
+            <button type="button" className="btn-link" onClick={() => navigate('/reports')}>
+              View All
+            </button>
           </div>
 
           {spendingByCategory && spendingByCategory.length > 0 ? (
@@ -328,7 +382,7 @@ const Dashboard = () => {
                       </div>
                       <span className="category-percent">{percentage.toFixed(0)}%</span>
                     </div>
-                    <div className="spending-card-amount">₹{Number(item.amount).toLocaleString('en-IN')}</div>
+                    <div className="spending-card-amount">{formatCurrency(item.amount, currency)}</div>
                     <div className="progress-bar">
                       <div
                         className="progress-fill"
@@ -344,17 +398,20 @@ const Dashboard = () => {
               })}
             </div>
           ) : (
-            <div className="empty-state">
-              <div className="empty-icon">📭</div>
-              <p className="empty-text">No spending data yet</p>
-              <button
-                onClick={() => navigate('/expenses/add')}
-                className="btn btn-primary"
-                style={{ marginTop: '1rem' }}
-              >
-                Add your first transaction
-              </button>
-            </div>
+            <EmptyState
+              icon={<FiInbox size={24} aria-hidden="true" />}
+              title="No spending data yet"
+              description="Add an expense to see how your spending breaks down by category."
+              action={
+                <button
+                  type="button"
+                  onClick={() => navigate('/expenses/add')}
+                  className="btn btn-primary"
+                >
+                  Add your first transaction
+                </button>
+              }
+            />
           )}
         </div>
       </div>

@@ -1,16 +1,57 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
-import { FiSearch, FiBell, FiMenu, FiX, FiChevronDown, FiSun, FiMoon, FiSettings, FiLogOut, FiUser } from 'react-icons/fi';
+import {
+  FiSearch,
+  FiMenu,
+  FiSidebar,
+  FiChevronDown,
+  FiSun,
+  FiMoon,
+  FiSettings,
+  FiLogOut,
+  FiUser,
+} from 'react-icons/fi';
 import { useAuth } from '../hooks/useAuth';
 
-const TopBar = ({ toggleSidebar, isSidebarOpen }) => {
+const PAGE_TITLES = [
+  { prefix: '/dashboard', title: 'Dashboard' },
+  { prefix: '/transactions', title: 'Transactions' },
+  { prefix: '/expenses/add', title: 'Add Expense' },
+  { prefix: '/expenses', title: 'Expenses' },
+  { prefix: '/income/add', title: 'Add Income' },
+  { prefix: '/income', title: 'Income' },
+  { prefix: '/reports', title: 'Reports' },
+  { prefix: '/salary-calculator', title: 'Salary Calculator' },
+  { prefix: '/subscriptions', title: 'Subscriptions' },
+  { prefix: '/debts', title: 'Debt & EMI Tracker' },
+  { prefix: '/settings', title: 'Settings' },
+];
+
+function getPageTitle(pathname) {
+  const match = PAGE_TITLES.find((entry) => pathname.startsWith(entry.prefix));
+  return match ? match.title : 'ByteBudget';
+}
+
+/**
+ * Integrated sticky header bar with sidebar/drawer toggle, search, theme switch, and account menu.
+ */
+const TopBar = ({
+  isDesktop,
+  isSidebarCollapsed,
+  isMobileMenuOpen,
+  onToggleSidebar,
+  onRequestLogout,
+}) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout, updatePreferences } = useAuth();
+  const { user, updatePreferences } = useAuth();
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [theme, setTheme] = useState(user?.preferences?.theme || localStorage.getItem('theme') || 'light');
+  const profileTriggerRef = useRef(null);
+  const [theme, setTheme] = useState(
+    user?.preferences?.theme || localStorage.getItem('theme') || 'light'
+  );
 
   useEffect(() => {
     if (user?.preferences?.theme) {
@@ -19,17 +60,32 @@ const TopBar = ({ toggleSidebar, isSidebarOpen }) => {
   }, [user]);
 
   useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
     document.body.setAttribute('data-theme', theme);
   }, [theme]);
 
   useEffect(() => {
+    if (!isProfileOpen) return;
+
     const handleOutsideClick = (event) => {
-      if (isProfileOpen && !event.target.closest('.profile-dropdown-wrapper')) {
+      if (!event.target.closest('.profile-dropdown-wrapper')) {
         setIsProfileOpen(false);
       }
     };
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setIsProfileOpen(false);
+        profileTriggerRef.current?.focus();
+      }
+    };
+
     document.addEventListener('click', handleOutsideClick);
-    return () => document.removeEventListener('click', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('click', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isProfileOpen]);
 
   const toggleTheme = () => {
@@ -44,104 +100,112 @@ const TopBar = ({ toggleSidebar, isSidebarOpen }) => {
   const handleSearch = (e) => {
     e.preventDefault();
     if (searchQuery.trim()) {
-      navigate(`/transactions?search=${encodeURIComponent(searchQuery)}`);
+      navigate(`/transactions?search=${encodeURIComponent(searchQuery.trim())}`);
     }
   };
 
   const handleLogout = () => {
-    logout();
-    navigate('/login');
-  };
-
-  const getPageTitle = (path) => {
-    if (path === '/dashboard') return 'Dashboard';
-    if (path === '/transactions') return 'All Transactions';
-    if (path === '/expenses') return 'Expenses';
-    if (path === '/expenses/add') return 'Add Expense';
-    if (path === '/income') return 'Income';
-    if (path === '/income/add') return 'Add Income';
-    if (path === '/reports') return 'Financial Reports';
-    if (path === '/settings') return 'Settings';
-    if (path.includes('/expenses/edit')) return 'Edit Expense';
-    if (path.includes('/income/edit')) return 'Edit Income';
-    return 'ByteBudget';
+    setIsProfileOpen(false);
+    onRequestLogout?.();
   };
 
   const userInitial = user?.name ? user.name.charAt(0).toUpperCase() : 'U';
+  const toggleLabel = isDesktop
+    ? isSidebarCollapsed
+      ? 'Expand sidebar'
+      : 'Collapse sidebar'
+    : 'Open navigation menu';
 
   return (
     <header className="top-bar">
       <div className="topbar-left">
         <button
-          onClick={toggleSidebar}
+          type="button"
+          onClick={onToggleSidebar}
           className="sidebar-toggle-btn"
-          title="Toggle Sidebar"
+          title={toggleLabel}
+          aria-label={toggleLabel}
+          aria-expanded={isDesktop ? !isSidebarCollapsed : isMobileMenuOpen}
         >
-          {isSidebarOpen ? <FiX size={20} /> : <FiMenu size={20} />}
+          {isDesktop ? <FiSidebar size={20} /> : <FiMenu size={21} />}
         </button>
         <h1 className="topbar-title">{getPageTitle(location.pathname)}</h1>
       </div>
 
       <div className="topbar-right">
-        {/* Search */}
-        <form onSubmit={handleSearch} className="topbar-search-form">
+        <form onSubmit={handleSearch} className="topbar-search-form" role="search">
           <div className="search-input-wrapper">
-            <FiSearch className="search-icon-svg" />
+            <FiSearch className="search-icon-svg" size={17} aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="topbar-search-input"
               placeholder="Search transactions..."
+              aria-label="Global transaction search"
             />
           </div>
         </form>
 
-        {/* Theme Toggle */}
-        <button 
-          onClick={toggleTheme} 
+        <button
+          type="button"
+          onClick={toggleTheme}
           className="topbar-action-btn"
           title={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`}
+          aria-label={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`}
         >
-          {theme === 'light' ? <FiMoon size={18} /> : <FiSun size={18} />}
+          {theme === 'light' ? <FiMoon size={19} /> : <FiSun size={19} />}
         </button>
 
-
-        {/* Profile Dropdown */}
         <div className="profile-dropdown-wrapper">
           <button
+            type="button"
+            ref={profileTriggerRef}
             className="profile-trigger"
-            onClick={() => setIsProfileOpen(!isProfileOpen)}
+            onClick={() => setIsProfileOpen((prev) => !prev)}
+            aria-label="Account menu"
+            aria-haspopup="menu"
+            aria-expanded={isProfileOpen}
           >
-            <div className="profile-avatar">
-              {userInitial}
-            </div>
+            <div className="profile-avatar">{userInitial}</div>
             <span className="profile-name">{user?.name?.split(' ')[0] || 'User'}</span>
-            <FiChevronDown className="dropdown-chevron" style={{ transform: isProfileOpen ? 'rotate(180deg)' : 'none' }} />
+            <FiChevronDown
+              size={16}
+              className="dropdown-chevron"
+              style={{ transform: isProfileOpen ? 'rotate(180deg)' : 'none' }}
+              aria-hidden="true"
+            />
           </button>
 
           {isProfileOpen && (
-            <div className="profile-dropdown-menu">
+            <div className="profile-dropdown-menu" role="menu">
               <Link
-                to="/settings"
+                to="/settings?tab=profile"
                 className="dropdown-item"
+                role="menuitem"
                 onClick={() => setIsProfileOpen(false)}
               >
-                <FiUser style={{ marginRight: '0.5rem' }} /> Profile settings
+                <FiUser size={17} />
+                <span>Profile settings</span>
               </Link>
               <Link
-                to="/settings"
+                to="/settings?tab=budget"
                 className="dropdown-item"
+                role="menuitem"
                 onClick={() => setIsProfileOpen(false)}
               >
-                <FiSettings style={{ marginRight: '0.5rem' }} /> Budget settings
+                <FiSettings size={17} />
+                <span>Budget settings</span>
               </Link>
+              <div className="dropdown-divider" />
               <button
+                type="button"
                 onClick={handleLogout}
                 className="dropdown-item danger"
-                style={{ borderTop: '1px solid var(--border-color)', borderRadius: '0 0 var(--radius-md) var(--radius-md)', marginTop: '0.25rem' }}
+                role="menuitem"
               >
-                <FiLogOut style={{ marginRight: '0.5rem' }} /> Sign out
+                <FiLogOut size={17} />
+                <span>Sign out</span>
               </button>
             </div>
           )}
@@ -152,4 +216,3 @@ const TopBar = ({ toggleSidebar, isSidebarOpen }) => {
 };
 
 export default TopBar;
-

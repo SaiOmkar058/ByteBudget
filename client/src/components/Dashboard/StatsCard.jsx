@@ -4,35 +4,36 @@ import { formatCurrency } from '../../utils/currency';
 
 const TYPE_CONFIG = {
   income: {
-    icon: <FiTrendingUp size={32} color="#10b981" />,
-    badgeClass: 'income-badge',
+    Icon: FiTrendingUp,
+    toneClass: 'is-income',
   },
   expense: {
-    icon: <FiTrendingDown size={32} color="#ef4444" />,
-    badgeClass: 'expense-badge',
+    Icon: FiTrendingDown,
+    toneClass: 'is-expense',
   },
   balance: {
-    icon: <FiCreditCard size={32} color="#3b82f6" />,
-    badgeClass: 'balance-badge',
+    Icon: FiCreditCard,
+    toneClass: 'is-balance',
   },
   budget: {
-    icon: <FiTarget size={32} color="#f59e0b" />,
-    badgeClass: 'budget-badge',
+    Icon: FiTarget,
+    toneClass: 'is-budget',
   },
 };
 
 export const StatsCard = ({ type = 'income', title, value = 0, currency = 'INR', change }) => {
-  const config = TYPE_CONFIG[type] || TYPE_CONFIG.income;
-  const formattedValue = formatCurrency(value, currency);
+  const { Icon, toneClass } = TYPE_CONFIG[type] || TYPE_CONFIG.income;
+  const formattedValue =
+    value === null || value === undefined ? '—' : formatCurrency(value, currency);
 
   return (
     <div className={`stat-card ${type}-card`}>
-      <div className="stat-icon">
-        {config.icon}
+      <div className={`stat-icon ${toneClass}`} aria-hidden="true">
+        <Icon size={24} />
       </div>
       <div className="stat-content">
         <p className="stat-label">{title}</p>
-        <h3 className="stat-value">{formattedValue}</h3>
+        <p className="stat-value tabular-nums">{formattedValue}</p>
         {change !== undefined && (
           <div className="stat-change">
             <span className={change >= 0 ? 'positive-change' : 'negative-change'}>

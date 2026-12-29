@@ -334,3 +334,15 @@ export const isEarnedIncome = (category) => {
   const found = INCOME_CATEGORIES.find((c) => c.name === norm);
   return found ? found.type === 'earned' : true;
 };
+
+/**
+ * Returns the exact income classification type for reporting:
+ * 'earned' | 'investment' | 'passive' | 'inflow_adjustment' | 'other'
+ */
+export const getIncomeType = (category) => {
+  const norm = normalizeCategory(category, 'income');
+  const found = INCOME_CATEGORIES.find(
+    (c) => c.name.toLowerCase() === norm.toLowerCase()
+  );
+  return found ? found.type : 'other';
+};

@@ -28,10 +28,21 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('token');
-      const publicPaths = ['/login', '/register', '/'];
-      if (!publicPaths.includes(window.location.pathname)) {
-        window.location.href = '/login';
+      const requestUrl = error.config?.url || '';
+      const message = (error.response?.data?.message || '').toLowerCase();
+      const isWrongCurrentPassword =
+        requestUrl.includes('/auth/password') && message.includes('current password');
+      const isLoginAttempt = requestUrl.includes('/auth/login');
+
+      if (!isWrongCurrentPassword && !isLoginAttempt) {
+        localStorage.removeItem('token');
+        ['monthlyBudget', 'savingsGoal', 'currency', 'theme'].forEach((key) =>
+          localStorage.removeItem(key)
+        );
+        const publicPaths = ['/login', '/register', '/'];
+        if (!publicPaths.includes(window.location.pathname)) {
+          window.location.href = '/login';
+        }
       }
     }
     return Promise.reject(error);

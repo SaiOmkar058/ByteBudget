@@ -1,31 +1,60 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { FiPlus, FiEdit3, FiInbox } from 'react-icons/fi';
 import api from '../services/api';
-import { formatCurrency } from '../utils/currency';
+import { useAuth } from '../hooks/useAuth';
+import { PageHeader, CustomSelect, ConfirmModal, DatePicker } from '../components/Common';
+import TransactionList from '../components/Transactions/TransactionList';
+import { formatCurrency, getCurrencySymbol } from '../utils/currency';
+import { getLocalDateInputValue, toDateInputValue } from '../utils/date';
 import {
   INCOME_CATEGORIES,
-  getCategoryIcon,
   getSubcategories,
   normalizeCategory,
 } from '../utils/categories';
 import '../styles/Transactions.css';
 
-const Income = () => {
-  const location = useLocation();
+const buildInitialForm = () => ({
+  amount: '',
+  category: 'Salary',
+  subcategory: '',
+  description: '',
+  date: getLocalDateInputValue(),
+});
 
-  const [formData, setFormData] = useState({
-    amount: '',
-    category: 'Salary',
-    subcategory: '',
-    description: '',
-    date: new Date().toISOString().split('T')[0],
+const sortByDateDesc = (list) =>
+  [...list].sort((a, b) => {
+    const aTime = new Date(a.date).getTime() || 0;
+    const bTime = new Date(b.date).getTime() || 0;
+    return bTime - aTime;
   });
 
+const Income = () => {
+  const { user } = useAuth();
+  const currency = user?.preferences?.currency || localStorage.getItem('currency') || 'INR';
+  const location = useLocation();
+
+  const [formData, setFormData] = useState(buildInitialForm);
   const [incomes, setIncomes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+
+  const handleEdit = useCallback((income) => {
+    const normalizedCat = normalizeCategory(income.category, 'income');
+    setFormData({
+      amount: income.amount ?? '',
+      category: normalizedCat,
+      subcategory: income.subcategory || '',
+      description: income.description || '',
+      date: toDateInputValue(income.date),
+    });
+    setEditingId(income._id || income.id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   useEffect(() => {
     fetchIncomes();
@@ -36,21 +65,21 @@ const Income = () => {
       handleEdit(location.state.editTransaction);
       window.history.replaceState({}, document.title);
     }
-  }, [location.state]);
+  }, [location.state, handleEdit]);
 
   const fetchIncomes = async () => {
     try {
       const res = await api.get('/transactions');
-      setIncomes(res.data.filter(txn => txn.type === 'income'));
-    } catch {
-      toast.error('Failed to fetch incomes');
+      const rows = Array.isArray(res.data) ? res.data : [];
+      setIncomes(sortByDateDesc(rows.filter((txn) => txn.type === 'income')));
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to fetch income entries');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleCategoryChange = (e) => {
-    const newCategory = e.target.value;
+  const handleCategoryChange = (newCategory) => {
     const availableSubs = getSubcategories(newCategory, 'income');
     setFormData((prev) => ({
       ...prev,
@@ -60,298 +89,263 @@ const Income = () => {
   };
 
   const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
+    setFormData(buildInitialForm());
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.amount || formData.amount <= 0) {
-      toast.error('Please enter a valid amount');
+    if (submitting) return;
+
+    const amountNum = Number(formData.amount);
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      toast.error('Please enter a valid amount greater than 0');
+      return;
+    }
+    if (!formData.date) {
+      toast.error('Please select a valid date');
       return;
     }
 
+    setSubmitting(true);
     try {
+      const payload = {
+        ...formData,
+        type: 'income',
+        amount: amountNum,
+      };
+
       if (editingId) {
-        // Update income
-        const res = await api.put(`/transactions/${editingId}`, {
-          ...formData,
-          type: 'income',
-          amount: Number(formData.amount),
-        });
-        setIncomes(incomes.map(inc => inc._id === editingId ? res.data : inc));
+        const res = await api.put(`/transactions/${editingId}`, payload);
+        setIncomes((prev) =>
+          sortByDateDesc(prev.map((inc) => ((inc._id || inc.id) === editingId ? res.data : inc)))
+        );
         toast.success('Income updated successfully!');
-        setEditingId(null);
       } else {
-        // Add new income
-        const res = await api.post('/transactions', {
-          ...formData,
-          type: 'income',
-          amount: Number(formData.amount),
-        });
-        setIncomes([res.data, ...incomes]);
+        const res = await api.post('/transactions', payload);
+        setIncomes((prev) => sortByDateDesc([res.data, ...prev]));
         toast.success('Income added successfully!');
       }
 
-      setFormData({
-        amount: '',
-        category: 'Salary',
-        subcategory: '',
-        description: '',
-        date: new Date().toISOString().split('T')[0],
-      });
+      resetForm();
     } catch (error) {
-      toast.error(error.message || 'Failed to save income');
+      toast.error(error.response?.data?.message || 'Failed to save income');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleEdit = (income) => {
-    const normalizedCat = normalizeCategory(income.category, 'income');
-    setFormData({
-      amount: income.amount,
-      category: normalizedCat,
-      subcategory: income.subcategory || '',
-      description: income.description || '',
-      date: income.date ? income.date.split('T')[0] : new Date().toISOString().split('T')[0],
-    });
-    setEditingId(income._id);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleCancelEdit = () => {
-    setEditingId(null);
-    setFormData({
-      amount: '',
-      category: 'Salary',
-      subcategory: '',
-      description: '',
-      date: new Date().toISOString().split('T')[0],
-    });
-  };
-
-  const handleDelete = async (id) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const id = deleteTarget._id || deleteTarget.id;
+    setDeletingId(id);
     try {
       await api.delete(`/transactions/${id}`);
-      setIncomes(incomes.filter(inc => inc._id !== id));
-      setDeleteConfirm(null);
+      setIncomes((prev) => prev.filter((inc) => (inc._id || inc.id) !== id));
+      if (editingId === id) {
+        resetForm();
+      }
+      setDeleteTarget(null);
       toast.success('Income deleted successfully!');
-    } catch {
-      toast.error('Failed to delete income');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete income');
+    } finally {
+      setDeletingId(null);
     }
   };
 
   const currentSubcategories = getSubcategories(formData.category, 'income');
   const totalIncome = incomes.reduce((sum, inc) => sum + (Number(inc.amount) || 0), 0);
+  const symbol = getCurrencySymbol(currency);
 
   return (
-    <div className="transactions-page">
-      {/* Delete Confirmation Modal */}
-      {deleteConfirm && (
-        <div className="modal-overlay" onClick={() => setDeleteConfirm(null)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <h3 className="modal-title">Delete Income?</h3>
-            <p className="modal-message">
-              Are you sure you want to delete this income? This action cannot be undone.
-            </p>
-            <div className="modal-actions">
-              <button 
-                className="btn btn-secondary" 
-                onClick={() => setDeleteConfirm(null)}
-              >
-                Cancel
-              </button>
-              <button 
-                className="btn btn-danger" 
-                onClick={() => handleDelete(deleteConfirm)}
-              >
-                Delete
-              </button>
+    <div className="tx-page">
+      <PageHeader
+        title="Income"
+        subtitle="Record salaries, freelance earnings, returns, and other inflows."
+        badge={
+          <span className="tx-header-pill is-income tabular-nums">
+            Total: {formatCurrency(totalIncome, currency)}
+          </span>
+        }
+      />
+
+      <div className="tx-entry-grid">
+        {/* Left: Sticky Add/Edit Form */}
+        <section className="tx-card tx-card-sticky">
+          <div className="tx-card-header">
+            <div>
+              <h2 className="tx-card-title">
+                {editingId ? 'Edit Income' : 'Add Income'}
+              </h2>
+              <p className="tx-card-subtitle">
+                {editingId
+                  ? 'Update details and save your changes.'
+                  : 'Log a new incoming transaction.'}
+              </p>
             </div>
           </div>
-        </div>
-      )}
 
-      <main className="transactions-main">
-        <div className="transactions-container">
-          {/* Add/Edit Income Form */}
-          <div className="transaction-form-card">
-            <h2 className="form-title">
-              {editingId ? '✏️ Edit Income' : 'Add New Income'}
-            </h2>
-            <form onSubmit={handleSubmit} className="transaction-form">
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="amount" className="form-label">
-                    Amount ({formatCurrency(0)}) *
-                  </label>
-                  <input
-                    type="number"
-                    id="amount"
-                    name="amount"
-                    className="form-input"
-                    value={formData.amount}
-                    onChange={handleChange}
-                    placeholder="0.00"
-                    required
-                    min="0"
-                    step="0.01"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="category" className="form-label">
-                    Category *
-                  </label>
-                  <select
-                    id="category"
-                    name="category"
-                    className="form-input"
-                    value={formData.category}
-                    onChange={handleCategoryChange}
-                    required
-                  >
-                    {INCOME_CATEGORIES.map(cat => (
-                      <option key={cat.name} value={cat.name}>
-                        {cat.emoji} {cat.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {currentSubcategories.length > 0 && (
-                <div className="form-group">
-                  <label htmlFor="subcategory" className="form-label">
-                    Subcategory <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary, #9ca3af)', fontWeight: 400 }}>(Optional)</span>
-                  </label>
-                  <select
-                    id="subcategory"
-                    name="subcategory"
-                    className="form-input"
-                    value={formData.subcategory}
-                    onChange={handleChange}
-                  >
-                    <option value="">— Select a Subcategory (Optional) —</option>
-                    {currentSubcategories.map(sub => (
-                      <option key={sub} value={sub}>{sub}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="form-group">
-                <label htmlFor="description" className="form-label">
-                  Description
-                </label>
+          <form onSubmit={handleSubmit} className="tx-form">
+            <div className="form-group">
+              <label htmlFor="income-amount" className="form-label">
+                Amount ({symbol}) *
+              </label>
+              <div className="tx-currency-input">
+                <span className="tx-currency-prefix" aria-hidden="true">
+                  {symbol}
+                </span>
                 <input
-                  type="text"
-                  id="description"
-                  name="description"
-                  className="form-input"
-                  value={formData.description}
+                  id="income-amount"
+                  type="number"
+                  name="amount"
+                  className="tx-currency-field tabular-nums"
+                  value={formData.amount}
                   onChange={handleChange}
-                  placeholder="Where did this come from?"
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="date" className="form-label">
-                  Date *
-                </label>
-                <input
-                  type="date"
-                  id="date"
-                  name="date"
-                  className="form-input"
-                  value={formData.date}
-                  onChange={handleChange}
+                  placeholder="0.00"
                   required
+                  min="0.01"
+                  step="0.01"
                 />
               </div>
-
-              <div className="form-buttons">
-                <button id="submit-income" name="submit-income" type="submit" className="btn btn-primary btn-full">
-                  {editingId ? 'Update Income' : 'Add Income'}
-                </button>
-                {editingId && (
-                  <button 
-                    type="button" 
-                    className="btn btn-secondary btn-full"
-                    onClick={handleCancelEdit}
-                  >
-                    Cancel Edit
-                  </button>
-                )}
-              </div>
-            </form>
-          </div>
-
-          {/* Income List */}
-          <div className="transactions-list-card">
-            <div className="list-header">
-              <h2 className="list-title">Recent Income</h2>
-              <div className="total-badge income-badge">
-                Total: {formatCurrency(totalIncome)}
-              </div>
             </div>
 
-            <div className="transactions-list">
-              {loading ? (
-                <div className="loading-state">
-                  <p>Loading income...</p>
-                </div>
-              ) : incomes.length === 0 ? (
-                <div className="empty-state">
-                  <p className="empty-icon">📭</p>
-                  <p className="empty-text">No income yet</p>
-                  <p className="empty-subtext">Add your first income above!</p>
-                </div>
-              ) : (
-                incomes.map(income => (
-                  <div key={income._id || income.id} className="transaction-item income-item">
-                    <div className="transaction-icon">
-                      {getCategoryIcon(income.category, 'income')}
-                    </div>
-                    <div className="transaction-details">
-                      <p className="transaction-description">{income.description || 'No description'}</p>
-                      <p className="transaction-meta">
-                        <span className="transaction-category">
-                          {income.category}
-                          {income.subcategory ? ` • ${income.subcategory}` : ''}
-                        </span>
-                        <span className="transaction-date">{income.date?.split('T')[0]}</span>
-                      </p>
-                    </div>
-                    <div className="transaction-right">
-                      <div className="transaction-amount income-amount">
-                        +{formatCurrency(Number(income.amount))}
-                      </div>
-                      <div className="transaction-actions">
-                        <button 
-                          className="action-btn edit-btn"
-                          onClick={() => handleEdit(income)}
-                          title="Edit"
-                        >
-                          ✏️
-                        </button>
-                        <button 
-                          className="action-btn delete-btn"
-                          onClick={() => setDeleteConfirm(income._id)}
-                          title="Delete"
-                        >
-                          🗑️
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))
+            <div className="form-group">
+              <label htmlFor="income-category" className="form-label">
+                Category *
+              </label>
+              <CustomSelect
+                id="income-category"
+                value={formData.category}
+                onChange={handleCategoryChange}
+                options={INCOME_CATEGORIES.map((cat) => ({
+                  value: cat.name,
+                  label: cat.name,
+                }))}
+                className="bb-select-full"
+              />
+            </div>
+
+            {currentSubcategories.length > 0 && (
+              <div className="form-group">
+                <label htmlFor="income-subcategory" className="form-label">
+                  Subcategory <span className="tx-optional-label">(Optional)</span>
+                </label>
+                <CustomSelect
+                  id="income-subcategory"
+                  value={formData.subcategory}
+                  onChange={(val) => setFormData((prev) => ({ ...prev, subcategory: val }))}
+                  options={[
+                    { value: '', label: 'None' },
+                    ...currentSubcategories.map((sub) => ({ value: sub, label: sub })),
+                  ]}
+                  className="bb-select-full"
+                />
+              </div>
+            )}
+
+            <div className="form-group">
+              <label htmlFor="income-description" className="form-label">
+                Description <span className="tx-optional-label">(Optional)</span>
+              </label>
+              <input
+                type="text"
+                id="income-description"
+                name="description"
+                className="form-input"
+                value={formData.description}
+                onChange={handleChange}
+                placeholder="Where did this come from?"
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="income-date" className="form-label">
+                Date *
+              </label>
+              <DatePicker
+                id="income-date"
+                name="date"
+                value={formData.date}
+                onChange={(val) => setFormData((prev) => ({ ...prev, date: val }))}
+                currency={currency}
+                required
+                ariaLabel="Income date"
+              />
+            </div>
+
+            <div className="tx-form-actions">
+              <button
+                id="submit-income"
+                name="submit-income"
+                type="submit"
+                className={`btn btn-primary btn-full ${submitting ? 'btn-loading' : ''}`}
+                disabled={submitting}
+              >
+                {editingId ? <FiEdit3 size={16} aria-hidden="true" /> : <FiPlus size={16} aria-hidden="true" />}
+                <span>{editingId ? 'Update Income' : 'Add Income'}</span>
+              </button>
+              {editingId && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-full"
+                  onClick={resetForm}
+                  disabled={submitting}
+                >
+                  Cancel Edit
+                </button>
               )}
             </div>
+          </form>
+        </section>
+
+        {/* Right: Hybrid Income Ledger */}
+        <section className="tx-card tx-entry-list-card">
+          <div className="tx-card-header">
+            <div>
+              <h2 className="tx-card-title">Recent Income</h2>
+              <p className="tx-card-subtitle">Sorted newest first by transaction date.</p>
+            </div>
+            <span className="tx-count-pill tabular-nums">
+              {incomes.length} {incomes.length === 1 ? 'entry' : 'entries'}
+            </span>
           </div>
-        </div>
-      </main>
+
+          <TransactionList
+            transactions={incomes}
+            currency={currency}
+            loading={loading}
+            loadingMessage="Loading income entries..."
+            emptyIcon={<FiInbox size={24} aria-hidden="true" />}
+            emptyTitle="No income recorded yet"
+            emptyDescription="Use the form to add your first income entry."
+            deletingId={deletingId}
+            onEdit={handleEdit}
+            onDelete={setDeleteTarget}
+          />
+        </section>
+      </div>
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Income"
+        message={
+          deleteTarget
+            ? `Are you sure you want to delete "${deleteTarget.description?.trim() || deleteTarget.category || 'this income'}" (${formatCurrency(deleteTarget.amount, currency)})? This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        variant="danger"
+        loading={Boolean(deletingId)}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

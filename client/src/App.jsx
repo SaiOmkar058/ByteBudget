@@ -1,4 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { ToastContainer } from 'react-toastify';
+import 'react-toastify/dist/ReactToastify.css';
 import { AuthProvider } from './contexts/AuthContext.jsx'; // make sure AuthProvider is exported
 import { useAuth } from './hooks/useAuth';
 import Landing from './pages/Landing';
@@ -35,6 +37,24 @@ const ProtectedRoute = ({ children }) => {
   }
 
   return user ? children : <Navigate to="/login" replace />;
+};
+
+const ThemedToastContainer = () => {
+  const { user } = useAuth();
+  const theme = user?.preferences?.theme || localStorage.getItem('theme') || 'light';
+
+  return (
+    <ToastContainer
+      position="top-right"
+      autoClose={3500}
+      newestOnTop
+      closeOnClick
+      pauseOnHover
+      theme={theme === 'dark' ? 'dark' : 'light'}
+      toastClassName="custom-toast"
+      progressClassName="custom-toast-progress"
+    />
+  );
 };
 
 function App() {
@@ -88,6 +108,7 @@ function App() {
             {/* Catch-all: redirect unknown routes to landing */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          <ThemedToastContainer />
         </div>
       </Router>
     </AuthProvider>

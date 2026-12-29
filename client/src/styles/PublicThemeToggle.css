@@ -1,0 +1,45 @@
+/* Shared Local-Only Theme Toggle for Public Pages (Landing, Login, Register) */
+
+.bb-public-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background-color: var(--surface-bg);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.bb-public-theme-toggle:hover {
+  background-color: var(--surface-subtle);
+  border-color: var(--border-light);
+  color: var(--text-primary);
+}
+
+.bb-public-theme-toggle:focus-visible {
+  outline: 2px solid var(--primary-dark);
+  outline-offset: 2px;
+}
+
+[data-theme='dark'] .bb-public-theme-toggle:focus-visible {
+  outline-color: var(--primary-lighter);
+}
+
+@media (max-width: 768px) {
+  .bb-public-theme-toggle {
+    width: 2.75rem;
+    height: 2.75rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
