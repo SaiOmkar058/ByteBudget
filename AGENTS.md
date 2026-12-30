@@ -23,7 +23,7 @@ Workflow: ChatGPT handles planning/specs; Google Antigravity handles inspection,
 - Frontend lint: `npm --prefix client run lint`
 - Frontend build: `npm --prefix client run build`
 - Backend syntax check: `node --check server/server.js` (and modified server modules)
-- **Automated Tests:** None exist (`client/package.json` and `server/package.json` have no `test` script). Always distinguish syntax/lint/build checks from manual/runtime verification.
+- **Automated Tests:** Backend Telegram Assistant unit/regression tests use Node.js's built-in `node:test` runner across 5 files (`server/tests/telegramT1.test.js`, `server/tests/telegramT2.test.js`, `server/tests/telegramT3.test.js`, `server/tests/telegramT4.test.js`, `server/tests/telegramT5.test.js`). Run the complete suite with: `node --test server/tests/telegramT1.test.js server/tests/telegramT2.test.js server/tests/telegramT3.test.js server/tests/telegramT4.test.js server/tests/telegramT5.test.js`. No frontend test suite or `test` script in `client/package.json` / `server/package.json` exists. Always distinguish unit/syntax/lint/build checks from manual/runtime verification.
 
 ## Documentation Map (Read On Demand)
 

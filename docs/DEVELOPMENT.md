@@ -13,6 +13,7 @@ General project overview and initial install steps live in [README.md](../README
 | `NODE_ENV` | Recommended | `development` locally; `production` on Render (enables strict CORS origin checking). |
 | `CLIENT_URL` | Prod recommended | Comma-separated allowed frontend origins (e.g. Netlify URL). `http://localhost:5173`, `127.0.0.1:5173`, `https://bytebudget-tracker.netlify.app`, and `https://*.netlify.app` are already included in `server.js`. |
 | `TELEGRAM_BOT_TOKEN` | Optional | BotFather API token for long polling. Omit to disable bot polling; **never run two pollers with the same token simultaneously**. |
+| `ENABLE_TELEGRAM_BOT` | Optional | Polling guard flag. Outside production (`NODE_ENV !== 'production'`), polling stays off unless set to `true` (use a dedicated dev bot token locally). In production (`NODE_ENV === 'production'`), polling starts automatically unless set to `false`. |
 
 ### Frontend (`client/.env` locally; Netlify build env in production)
 | Variable | Required | Purpose |
@@ -28,11 +29,12 @@ General project overview and initial install steps live in [README.md](../README
 
 ## 3. Automated Checks vs. Manual Verification
 
-There is **no automated test suite** (unit, integration, or E2E) in `client/` or `server/`. Distinguish static checks from manual runtime testing:
+There is **no frontend test suite** and no `test` script in `package.json`, though backend unit tests using Node's built-in `node:test` runner live under `server/tests/`. Distinguish static/unit checks from manual runtime testing:
 
-### Automated Static Checks (Lint, Build, Syntax)
+### Automated Checks (Tests, Lint, Build, Syntax)
 
 ```bash
+node --test server/tests/telegramT1.test.js server/tests/telegramT2.test.js server/tests/telegramT3.test.js server/tests/telegramT4.test.js server/tests/telegramT5.test.js
 npm --prefix client run lint
 npm --prefix client run build
 node --check server/server.js

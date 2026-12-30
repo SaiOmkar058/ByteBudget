@@ -1,5 +1,6 @@
 const Transaction = require('../models/Transaction.js');
 const Debt = require('../models/Debt.js');
+const { getBalanceSummary } = require('../services/financeService.js');
 
 // @desc    Get all transactions
 // @route   GET /api/transactions
@@ -107,25 +108,7 @@ const deleteTransaction = async (req, res) => {
 // @access  Private
 const getStats = async (req, res) => {
   try {
-    const transactions = await Transaction.find({ user: req.user._id });
-
-    const stats = {
-      totalIncome: 0,
-      totalExpenses: 0,
-      balance: 0,
-      transactionCount: transactions.length,
-    };
-
-    transactions.forEach((transaction) => {
-      if (transaction.type === 'income') {
-        stats.totalIncome += transaction.amount;
-      } else {
-        stats.totalExpenses += transaction.amount;
-      }
-    });
-
-    stats.balance = stats.totalIncome - stats.totalExpenses;
-
+    const stats = await getBalanceSummary(req.user._id);
     res.json(stats);
   } catch (error) {
     res.status(500).json({ message: error.message });
